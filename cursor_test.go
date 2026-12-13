@@ -2,6 +2,7 @@ package cursor
 
 import (
 	"bytes"
+	"io"
 	"regexp"
 	"sync"
 	"testing"
@@ -287,5 +288,18 @@ func TestSetTargetDoesNotChangeAreas(t *testing.T) {
 
 	if got := target.take(); got != "" {
 		t.Errorf("Area wrote %q to the SetTarget writer; want nothing", got)
+	}
+}
+
+func TestEnableVirtualTerminalIgnoresOtherWriters(t *testing.T) {
+	t.Parallel()
+
+	for _, w := range []io.Writer{&bytes.Buffer{}, &fdBuffer{}, nil} {
+		restore, err := EnableVirtualTerminal(w)
+		if err != nil {
+			t.Errorf("EnableVirtualTerminal(%T) returned %v; want nil", w, err)
+		}
+
+		restore()
 	}
 }

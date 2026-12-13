@@ -10,9 +10,9 @@ import (
 // Cursor moves the terminal cursor of a writer.
 // You can use this to create live output, charts, dropdowns, etc.
 //
-// A Cursor writes ANSI escape sequences. On Windows, before its first write to a
-// console, it turns on virtual terminal processing, which every console of
-// Windows 10 and later supports.
+// A Cursor writes ANSI escape sequences. On Windows, before each write to a
+// console, it turns on virtual terminal processing with EnableVirtualTerminal,
+// which every console of Windows 10 and later supports.
 //
 // A Cursor counts the lines it moved up, so Bottom can return below the lowest
 // line it wrote to. All methods are safe for concurrent use, and each method
@@ -20,8 +20,6 @@ import (
 type Cursor struct {
 	mu     sync.Mutex
 	writer io.Writer
-	// prepared is true once the writer was prepared for escape sequences.
-	prepared bool
 	// height is the number of lines the cursor is above the lowest line it
 	// was on since the last Bottom.
 	height int
@@ -38,7 +36,6 @@ func (c *Cursor) WithWriter(w io.Writer) *Cursor {
 	if w != nil {
 		c.mu.Lock()
 		c.writer = w
-		c.prepared = false
 		c.mu.Unlock()
 	}
 
@@ -227,10 +224,8 @@ func (c *Cursor) write(build func(b *strings.Builder)) {
 		c.writer = os.Stdout
 	}
 
-	if !c.prepared {
-		enableVirtualTerminal(c.writer)
-		c.prepared = true
-	}
-
+	// A Windows console that refuses virtual terminal processing predates
+	// Windows 10, which Go does not support; the sequences are written anyway.
+	_, _ = EnableVirtualTerminal(c.writer)
 	_, _ = io.WriteString(c.writer, b.String())
 }
