@@ -11,6 +11,10 @@ import (
 // Area displays content which can be updated on the fly.
 // You can use this to create live output, charts, dropdowns, etc.
 //
+// An Area counts its lines by "\n" and does not know the terminal width. A line
+// wider than the terminal wraps to more rows than the Area clears, so keep
+// every line of the content narrower than the terminal.
+//
 // Create an Area with NewArea. All methods are safe for concurrent use, except
 // WithWriter, which is meant to configure the Area before it is used.
 type Area struct {
@@ -73,7 +77,8 @@ func (area *Area) Clear() {
 	area.clear()
 }
 
-// Update overwrites the content of the Area and adjusts its height based on content.
+// Update overwrites the content of the Area and adjusts its height to the
+// number of "\n" in content.
 func (area *Area) Update(content string) {
 	defer area.lock()()
 
@@ -152,7 +157,8 @@ func (area *Area) DownAndClear(n int) {
 	area.cursor.ClearLine()
 }
 
-// Move moves the cursor relative by x and y.
+// Move moves the cursor relative by x and y. A positive x moves it right, a
+// positive y moves it up.
 func (area *Area) Move(x, y int) {
 	defer area.lock()()
 

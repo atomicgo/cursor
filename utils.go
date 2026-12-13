@@ -121,7 +121,8 @@ func DownAndClear(n int) {
 	ClearLine()
 }
 
-// Move moves the cursor relative by x and y.
+// Move moves the cursor relative by x and y. A positive x moves it right, a
+// positive y moves it up.
 func Move(x, y int) {
 	if x > 0 {
 		Right(x)

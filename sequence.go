@@ -3,7 +3,9 @@ package cursor
 import "strconv"
 
 // The escape sequences that take no parameter. Write them to a buffer to build
-// a whole frame, then write the buffer to the terminal at once.
+// a whole frame, then write the buffer to the terminal at once. A Windows
+// console needs virtual terminal processing on to interpret them; a Cursor
+// turns it on for its writer.
 const (
 	// HideSequence hides the cursor.
 	HideSequence = "\x1b[?25l"
