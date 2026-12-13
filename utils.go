@@ -20,8 +20,7 @@ var (
 // Writer is an io.Writer with a file descriptor, such as os.Stdout.
 //
 // Cursor and Area accept any io.Writer. A file descriptor is only used on
-// Windows, to move the cursor of legacy consoles that do not support ANSI
-// escape sequences.
+// Windows, to turn on virtual terminal processing for consoles.
 type Writer interface {
 	io.Writer
 	Fd() uintptr
