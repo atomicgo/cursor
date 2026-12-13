@@ -1,7 +1,6 @@
 package cursor
 
 import (
-	"fmt"
 	"io"
 	"os"
 	"sync"
@@ -39,66 +38,63 @@ func (c *Cursor) WithWriter(w io.Writer) *Cursor {
 // Up moves the cursor n lines up relative to the current position.
 func (c *Cursor) Up(n int) {
 	if n > 0 {
-		c.do(func(con console) { con.move(0, -n) }, "\x1b[%dA", n)
+		c.do(func(con console) { con.move(0, -n) }, UpSequence(n))
 	}
 }
 
 // Down moves the cursor n lines down relative to the current position.
 func (c *Cursor) Down(n int) {
 	if n > 0 {
-		c.do(func(con console) { con.move(0, n) }, "\x1b[%dB", n)
+		c.do(func(con console) { con.move(0, n) }, DownSequence(n))
 	}
 }
 
 // Right moves the cursor n characters to the right relative to the current position.
 func (c *Cursor) Right(n int) {
 	if n > 0 {
-		c.do(func(con console) { con.move(n, 0) }, "\x1b[%dC", n)
+		c.do(func(con console) { con.move(n, 0) }, RightSequence(n))
 	}
 }
 
 // Left moves the cursor n characters to the left relative to the current position.
 func (c *Cursor) Left(n int) {
 	if n > 0 {
-		c.do(func(con console) { con.move(-n, 0) }, "\x1b[%dD", n)
+		c.do(func(con console) { con.move(-n, 0) }, LeftSequence(n))
 	}
 }
 
 // HorizontalAbsolute moves the cursor to n horizontally.
 // The position n is absolute to the start of the line.
 func (c *Cursor) HorizontalAbsolute(n int) {
-	n = max(n, 0)
-
-	// ANSI columns start at 1.
-	c.do(func(con console) { con.horizontalAbsolute(n) }, "\x1b[%dG", n+1)
+	c.do(func(con console) { con.horizontalAbsolute(max(n, 0)) }, HorizontalAbsoluteSequence(n))
 }
 
 // Show the cursor if it was hidden previously.
 // Don't forget to show the cursor at least at the end of your application.
 // Otherwise the user might have a terminal with a permanently hidden cursor, until they reopen the terminal.
 func (c *Cursor) Show() {
-	c.do(func(con console) { con.setVisible(true) }, "\x1b[?25h")
+	c.do(func(con console) { con.setVisible(true) }, ShowSequence)
 }
 
 // Hide the cursor.
 // Don't forget to show the cursor at least at the end of your application with Show.
 // Otherwise the user might have a terminal with a permanently hidden cursor, until they reopen the terminal.
 func (c *Cursor) Hide() {
-	c.do(func(con console) { con.setVisible(false) }, "\x1b[?25l")
+	c.do(func(con console) { con.setVisible(false) }, HideSequence)
 }
 
 // ClearLine clears the current line.
 func (c *Cursor) ClearLine() {
-	c.do(func(con console) { con.clearLine() }, "\x1b[2K")
+	c.do(func(con console) { con.clearLine() }, ClearLineSequence)
 }
 
 // Clear clears the line from the cursor position to its end.
 func (c *Cursor) Clear() {
-	c.do(func(con console) { con.clear() }, "\x1b[K")
+	c.do(func(con console) { con.clear() }, ClearSequence)
 }
 
-// do runs legacy on legacy Windows consoles and writes the ANSI sequence otherwise.
-func (c *Cursor) do(legacy func(console), format string, args ...any) {
+// do runs legacy on legacy Windows consoles and writes the escape sequence otherwise.
+func (c *Cursor) do(legacy func(console), sequence string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -113,5 +109,5 @@ func (c *Cursor) do(legacy func(console), format string, args ...any) {
 		return
 	}
 
-	_, _ = fmt.Fprintf(w, format, args...)
+	_, _ = io.WriteString(w, sequence)
 }
