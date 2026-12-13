@@ -5,7 +5,6 @@ package cursor
 import (
 	"fmt"
 	"io"
-	"strings"
 
 	"golang.org/x/sys/windows"
 )
@@ -69,30 +68,4 @@ func consoleOutput(w io.Writer) (handle windows.Handle, mode uint32, ok bool) {
 	}
 
 	return handle, mode, true
-}
-
-// normalizeNewlines replaces every "\n" that is not part of "\r\n" with "\r\n",
-// so multi-line content starts each line in the first column on Windows.
-func normalizeNewlines(content string) string {
-	if !strings.Contains(content, "\n") {
-		return content
-	}
-
-	var b strings.Builder
-
-	b.Grow(len(content) + strings.Count(content, "\n"))
-
-	var last rune
-
-	for _, r := range content {
-		if r == '\n' && last != '\r' {
-			b.WriteByte('\r')
-		}
-
-		b.WriteRune(r)
-
-		last = r
-	}
-
-	return b.String()
 }

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"strings"
 	"sync"
 )
@@ -78,12 +79,15 @@ func (area *Area) Clear() {
 }
 
 // Update overwrites the content of the Area and adjusts its height to the
-// number of "\n" in content.
+// number of "\n" in content. On a terminal, and on Windows for every writer,
+// it writes each "\n" as "\r\n", so each line starts in the first column,
+// also while the terminal is in raw mode. Other writers receive content
+// unchanged.
 func (area *Area) Update(content string) {
 	defer area.lock()()
 
 	area.clear()
-	_, _ = fmt.Fprint(area.writer, normalizeNewlines(content))
+	_, _ = fmt.Fprint(area.writer, endLines(area.writer, content))
 	area.cursorPosY = 0
 	area.height = strings.Count(content, "\n")
 }
@@ -235,4 +239,50 @@ func (area *Area) down(n int) {
 
 func (area *Area) bottom() {
 	area.down(area.cursorPosY)
+}
+
+// endLines returns content with each "\n" written as "\r\n" if w is a
+// terminal or the program runs on Windows, and content unchanged otherwise.
+func endLines(w io.Writer, content string) string {
+	if runtime.GOOS == "windows" || isTerminal(w) {
+		return normalizeNewlines(content)
+	}
+
+	return content
+}
+
+// isTerminal reports whether w is a character device, such as a terminal. It
+// recognizes w by the Stat method of *os.File.
+func isTerminal(w io.Writer) bool {
+	f, ok := w.(interface{ Stat() (os.FileInfo, error) })
+	if !ok {
+		return false
+	}
+
+	info, err := f.Stat()
+
+	return err == nil && info.Mode()&os.ModeCharDevice != 0
+}
+
+// normalizeNewlines replaces every "\n" that is not part of "\r\n" with
+// "\r\n", so each line starts in the first column, also on a Windows console
+// and on a terminal in raw mode.
+func normalizeNewlines(content string) string {
+	if !strings.Contains(content, "\n") {
+		return content
+	}
+
+	var b strings.Builder
+
+	b.Grow(len(content) + strings.Count(content, "\n"))
+
+	for i := range len(content) {
+		if content[i] == '\n' && (i == 0 || content[i-1] != '\r') {
+			b.WriteByte('\r')
+		}
+
+		b.WriteByte(content[i])
+	}
+
+	return b.String()
 }

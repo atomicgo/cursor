@@ -1,10 +1,40 @@
 package cursor
 
 import (
+	"io/fs"
+	"os"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
+
+// lines returns s as an Area writes it to a writer that is not a terminal.
+func lines(s string) string {
+	if runtime.GOOS == "windows" {
+		return normalizeNewlines(s)
+	}
+
+	return s
+}
+
+// ttyBuffer is a syncBuffer that reports itself as a character device, as a
+// terminal does.
+type ttyBuffer struct {
+	syncBuffer
+}
+
+func (*ttyBuffer) Stat() (os.FileInfo, error) { return charDevice{}, nil }
+
+type charDevice struct{}
+
+func (charDevice) Name() string       { return "tty" }
+func (charDevice) Size() int64        { return 0 }
+func (charDevice) Mode() fs.FileMode  { return fs.ModeDevice | fs.ModeCharDevice }
+func (charDevice) ModTime() time.Time { return time.Time{} }
+func (charDevice) IsDir() bool        { return false }
+func (charDevice) Sys() any           { return nil }
 
 func TestAreaUpdate(t *testing.T) {
 	t.Parallel()
@@ -15,7 +45,7 @@ func TestAreaUpdate(t *testing.T) {
 
 	area.Update("a\nb\n")
 
-	if got, want := buf.take(), "\x1b[1G\x1b[2Ka\nb\n"; got != normalizeNewlines(want) {
+	if got, want := buf.take(), lines("\x1b[1G\x1b[2Ka\nb\n"); got != want {
 		t.Errorf("Update(%q) wrote %q; want %q", "a\nb\n", got, want)
 	}
 
@@ -109,5 +139,19 @@ func TestAreaConcurrentUse(t *testing.T) {
 
 	if buf.take() == "" {
 		t.Error("concurrent Area calls wrote nothing; want output")
+	}
+}
+
+func TestAreaEndsLinesWithCRLFOnATerminal(t *testing.T) {
+	t.Parallel()
+
+	var buf ttyBuffer
+
+	area := NewArea().WithWriter(&buf)
+	// Bytes that are no valid UTF-8 pass unchanged.
+	area.Update("\na\r\nb\n\xffc")
+
+	if got, want := buf.take(), "\x1b[1G\x1b[2K\r\na\r\nb\r\n\xffc"; got != want {
+		t.Errorf("Update(%q) wrote %q; want %q", "\na\r\nb\n\xffc", got, want)
 	}
 }
