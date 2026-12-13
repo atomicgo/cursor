@@ -142,6 +142,51 @@ func TestAreaConcurrentUse(t *testing.T) {
 	}
 }
 
+func TestAreaUpdateBelowTheCursor(t *testing.T) {
+	t.Parallel()
+
+	var buf syncBuffer
+
+	area := NewArea().WithWriter(&buf)
+	area.Update("1\n2\n3\n")
+	area.Up(2)
+	buf.take()
+
+	// Update returns to the bottom before it clears the three lines.
+	area.Update("x\n")
+
+	want := "\x1b[2B\x1b[1G\x1b[2K" + strings.Repeat("\x1b[1A\x1b[2K", 3) + lines("\x1b[1Gx\n")
+	if got := buf.take(); got != want {
+		t.Errorf("Update(%q) after Up(2) wrote %q; want %q", "x\n", got, want)
+	}
+
+	// The cursor is below the content again, so the next Update moves no
+	// further down.
+	area.Update("y")
+
+	if got, want := buf.take(), "\x1b[1G\x1b[2K\x1b[1A\x1b[2K\x1b[1Gy"; got != want {
+		t.Errorf("Update(%q) after Update(%q) wrote %q; want %q", "y", "x\n", got, want)
+	}
+}
+
+func TestAreaClearBelowTheCursor(t *testing.T) {
+	t.Parallel()
+
+	var buf syncBuffer
+
+	area := NewArea().WithWriter(&buf)
+	area.Update("1\n2\n")
+	area.Up(1)
+	buf.take()
+
+	area.Clear()
+
+	want := "\x1b[1B\x1b[1G\x1b[2K\x1b[1A\x1b[2K\x1b[1A\x1b[2K\x1b[1G"
+	if got := buf.take(); got != want {
+		t.Errorf("Clear() after Up(1) wrote %q; want %q", got, want)
+	}
+}
+
 func TestAreaEndsLinesWithCRLFOnATerminal(t *testing.T) {
 	t.Parallel()
 
