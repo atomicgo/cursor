@@ -1,20 +1,11 @@
 package cursor
 
-import (
-	"io"
-	"sync"
-)
+import "io"
 
 // The package level functions move the cursor of os.Stdout, or of the writer
 // passed to SetTarget. Use a Cursor to write to any other writer.
 
-var (
-	cursor = NewCursor() //nolint:gochecknoglobals // The package level helpers share one cursor.
-
-	// autoheightMu guards autoheight, the number of lines the global cursor was moved up.
-	autoheightMu sync.Mutex //nolint:gochecknoglobals // Guards autoheight.
-	autoheight   int        //nolint:gochecknoglobals // Used by Bottom.
-)
+var cursor = NewCursor() //nolint:gochecknoglobals // The package level functions share one cursor.
 
 // Writer is an io.Writer with a file descriptor.
 //
@@ -34,28 +25,12 @@ func SetTarget(w Writer) {
 
 // Up moves the cursor n lines up relative to the current position.
 func Up(n int) {
-	if n <= 0 {
-		return
-	}
-
-	autoheightMu.Lock()
-	defer autoheightMu.Unlock()
-
 	cursor.Up(n)
-	autoheight += n
 }
 
 // Down moves the cursor n lines down relative to the current position.
 func Down(n int) {
-	if n <= 0 {
-		return
-	}
-
-	autoheightMu.Lock()
-	defer autoheightMu.Unlock()
-
 	cursor.Down(n)
-	autoheight = max(autoheight-n, 0)
 }
 
 // Right moves the cursor n characters to the right relative to the current position.
@@ -98,74 +73,49 @@ func Clear() {
 	cursor.Clear()
 }
 
-// Bottom moves the cursor to the bottom of the terminal.
-// This is done by calculating how many lines were moved by Up and Down.
+// Bottom moves the cursor down by the lines it was moved up since the last
+// Bottom, then to the start of the line.
 func Bottom() {
-	autoheightMu.Lock()
-	n := autoheight
-	autoheightMu.Unlock()
-
-	if n > 0 {
-		Down(n)
-		StartOfLine()
-	}
+	cursor.Bottom()
 }
 
 // StartOfLine moves the cursor to the start of the current line.
 func StartOfLine() {
-	HorizontalAbsolute(0)
+	cursor.StartOfLine()
 }
 
-// StartOfLineDown moves the cursor down by n lines, then moves to cursor to the start of the line.
+// StartOfLineDown moves the cursor down by n lines, then moves the cursor to the start of the line.
 func StartOfLineDown(n int) {
-	Down(n)
-	StartOfLine()
+	cursor.StartOfLineDown(n)
 }
 
-// StartOfLineUp moves the cursor up by n lines, then moves to cursor to the start of the line.
+// StartOfLineUp moves the cursor up by n lines, then moves the cursor to the start of the line.
 func StartOfLineUp(n int) {
-	Up(n)
-	StartOfLine()
+	cursor.StartOfLineUp(n)
 }
 
 // UpAndClear moves the cursor up by n lines, then clears the line.
 func UpAndClear(n int) {
-	Up(n)
-	ClearLine()
+	cursor.UpAndClear(n)
 }
 
 // DownAndClear moves the cursor down by n lines, then clears the line.
 func DownAndClear(n int) {
-	Down(n)
-	ClearLine()
+	cursor.DownAndClear(n)
 }
 
 // Move moves the cursor relative by x and y. A positive x moves it right, a
 // positive y moves it up.
 func Move(x, y int) {
-	if x > 0 {
-		Right(x)
-	} else if x < 0 {
-		Left(-x)
-	}
-
-	if y > 0 {
-		Up(y)
-	} else if y < 0 {
-		Down(-y)
-	}
+	cursor.Move(x, y)
 }
 
-// ClearLinesUp clears n lines upwards from the current position and moves the cursor.
+// ClearLinesUp moves the cursor up and clears the line, n times.
 func ClearLinesUp(n int) {
-	for range n {
-		UpAndClear(1)
-	}
+	cursor.ClearLinesUp(n)
 }
 
-// ClearLinesDown clears n lines downwards from the current position and moves the cursor.
+// ClearLinesDown moves the cursor down and clears the line, n times.
 func ClearLinesDown(n int) {
-	for range n {
-		DownAndClear(1)
-	}
+	cursor.ClearLinesDown(n)
 }

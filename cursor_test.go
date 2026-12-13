@@ -2,6 +2,7 @@ package cursor
 
 import (
 	"bytes"
+	"regexp"
 	"sync"
 	"testing"
 )
@@ -52,6 +53,19 @@ func TestCursorWritesANSISequences(t *testing.T) {
 		{"ClearLine", c.ClearLine, "\x1b[2K"},
 		{"Clear", c.Clear, "\x1b[K"},
 		{"HorizontalAbsolute", func() { c.HorizontalAbsolute(3) }, "\x1b[4G"},
+		{"StartOfLine", c.StartOfLine, "\x1b[1G"},
+		{"StartOfLineUp", func() { c.StartOfLineUp(2) }, "\x1b[2A\x1b[1G"},
+		{"StartOfLineDown", func() { c.StartOfLineDown(1) }, "\x1b[1B\x1b[1G"},
+		{"UpAndClear", func() { c.UpAndClear(1) }, "\x1b[1A\x1b[2K"},
+		{"DownAndClear", func() { c.DownAndClear(1) }, "\x1b[1B\x1b[2K"},
+		{"Move(2, 1)", func() { c.Move(2, 1) }, "\x1b[2C\x1b[1A"},
+		{"Move(-2, -1)", func() { c.Move(-2, -1) }, "\x1b[2D\x1b[1B"},
+		{"Move(0, 0)", func() { c.Move(0, 0) }, ""},
+		{"ClearLinesUp", func() { c.ClearLinesUp(2) }, "\x1b[1A\x1b[2K\x1b[1A\x1b[2K"},
+		{"ClearLinesDown", func() { c.ClearLinesDown(2) }, "\x1b[1B\x1b[2K\x1b[1B\x1b[2K"},
+		{"ClearLinesUp(0)", func() { c.ClearLinesUp(0) }, ""},
+		{"ClearScreenDown", c.ClearScreenDown, "\x1b[J"},
+		{"Bottom", c.Bottom, "\x1b[1B\x1b[1G"},
 	}
 
 	for _, tt := range tests {
@@ -60,6 +74,66 @@ func TestCursorWritesANSISequences(t *testing.T) {
 		if got := buf.take(); got != tt.want {
 			t.Errorf("Cursor.%s wrote %q; want %q", tt.name, got, tt.want)
 		}
+	}
+}
+
+func TestCursorBottomReturnsBelowTheLowestLine(t *testing.T) {
+	t.Parallel()
+
+	var buf syncBuffer
+
+	c := NewCursor().WithWriter(&buf)
+
+	c.Up(3)
+	c.Down(1)
+	c.StartOfLineUp(2)
+	c.Bottom()
+
+	if got, want := buf.take(), "\x1b[3A\x1b[1B\x1b[2A\x1b[1G\x1b[4B\x1b[1G"; got != want {
+		t.Errorf("Up(3), Down(1), StartOfLineUp(2), Bottom() wrote %q; want %q", got, want)
+	}
+
+	// Moving further down than up must not make the height negative.
+	c.Down(10)
+	c.Bottom()
+	c.Up(1)
+	c.Bottom()
+
+	if got, want := buf.take(), "\x1b[10B\x1b[1A\x1b[1B\x1b[1G"; got != want {
+		t.Errorf("Down(10), Bottom(), Up(1), Bottom() wrote %q; want %q", got, want)
+	}
+}
+
+// sequences matches a string made of whole escape sequences only.
+var sequences = regexp.MustCompile(`^(\x1b\[[0-9?]*[A-Za-z])*$`)
+
+func TestCursorSerializesWrites(t *testing.T) {
+	t.Parallel()
+
+	// bytes.Buffer is not safe for concurrent use, so the race detector
+	// reports two writes that the Cursor does not serialize.
+	var buf bytes.Buffer
+
+	c := NewCursor().WithWriter(&buf)
+
+	var wg sync.WaitGroup
+
+	for range 8 {
+		wg.Go(func() {
+			for range 100 {
+				c.Up(2)
+				c.ClearLinesDown(1)
+				c.Move(1, 1)
+				c.Bottom()
+				c.Hide()
+			}
+		})
+	}
+
+	wg.Wait()
+
+	if got := buf.String(); got == "" || !sequences.MatchString(got) {
+		t.Errorf("concurrent Cursor calls wrote %q; want whole escape sequences", got)
 	}
 }
 
@@ -109,10 +183,22 @@ func TestGlobalHelpers(t *testing.T) {
 	ClearLine()
 	Hide()
 	Show()
+	Right(1)
+	Left(1)
+	Clear()
+	StartOfLine()
+	StartOfLineUp(1)
+	StartOfLineDown(1)
+	UpAndClear(1)
+	DownAndClear(1)
+	ClearLinesUp(1)
+	ClearLinesDown(1)
 
-	want := "\x1b[3A\x1b[1B\x1b[2C\x1b[1B\x1b[2D\x1b[1A\x1b[1G\x1b[2K\x1b[?25l\x1b[?25h"
+	want := "\x1b[3A\x1b[1B\x1b[2C\x1b[1B\x1b[2D\x1b[1A\x1b[1G\x1b[2K\x1b[?25l\x1b[?25h" +
+		"\x1b[1C\x1b[1D\x1b[K\x1b[1G\x1b[1A\x1b[1G\x1b[1B\x1b[1G" +
+		"\x1b[1A\x1b[2K\x1b[1B\x1b[2K\x1b[1A\x1b[2K\x1b[1B\x1b[2K"
 	if got := buf.take(); got != want {
-		t.Errorf("Up, Down, Move, HorizontalAbsolute, ClearLine, Hide, Show wrote %q; want %q", got, want)
+		t.Errorf("package level functions wrote %q; want %q", got, want)
 	}
 }
 
