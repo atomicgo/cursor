@@ -1,13 +1,9 @@
 package cursor
 
-import (
-	"io"
-	"sync"
-)
+import "sync"
 
-//
-// Helpers for global cursor handling on os.Stdout
-//
+// The package level functions move the cursor of os.Stdout. Use a Cursor to
+// write to any other writer.
 
 var (
 	cursor = NewCursor() //nolint:gochecknoglobals // The package level helpers share one cursor.
@@ -16,20 +12,6 @@ var (
 	autoheightMu sync.Mutex //nolint:gochecknoglobals // Guards autoheight.
 	autoheight   int        //nolint:gochecknoglobals // Used by Bottom.
 )
-
-// Writer is an io.Writer with a file descriptor, such as os.Stdout.
-//
-// Cursor and Area accept any io.Writer. A file descriptor is only used on
-// Windows, to turn on virtual terminal processing for consoles.
-type Writer interface {
-	io.Writer
-	Fd() uintptr
-}
-
-// SetTarget sets the output target of the default cursor to the provided writer.
-func SetTarget(w io.Writer) {
-	cursor.WithWriter(w)
-}
 
 // Up moves the cursor n lines up relative to the current position.
 func Up(n int) {

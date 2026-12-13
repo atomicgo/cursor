@@ -2,7 +2,6 @@ package cursor
 
 import (
 	"bytes"
-	"os"
 	"sync"
 	"testing"
 )
@@ -79,25 +78,28 @@ func TestCursorWithNilWriterKeepsWriter(t *testing.T) {
 
 // The global helpers share state, so these tests do not run in parallel.
 
-func useGlobalTarget(t *testing.T) *syncBuffer {
+func useGlobalBuffer(t *testing.T) *syncBuffer {
 	t.Helper()
 
 	var buf syncBuffer
 
-	SetTarget(&buf)
+	global := cursor
+	cursor = NewCursor().WithWriter(&buf)
+
 	Bottom()
 	buf.take()
 
 	t.Cleanup(func() {
 		Bottom()
-		SetTarget(os.Stdout)
+
+		cursor = global
 	})
 
 	return &buf
 }
 
 func TestGlobalHelpers(t *testing.T) {
-	buf := useGlobalTarget(t)
+	buf := useGlobalBuffer(t)
 
 	Up(3)
 	Down(1)
@@ -115,7 +117,7 @@ func TestGlobalHelpers(t *testing.T) {
 }
 
 func TestGlobalHeightTracking(t *testing.T) {
-	buf := useGlobalTarget(t)
+	buf := useGlobalBuffer(t)
 
 	Up(3)
 	Down(1)
@@ -137,7 +139,7 @@ func TestGlobalHeightTracking(t *testing.T) {
 }
 
 func TestGlobalHelpersConcurrently(t *testing.T) {
-	buf := useGlobalTarget(t)
+	buf := useGlobalBuffer(t)
 
 	var wg sync.WaitGroup
 

@@ -1,7 +1,6 @@
 package cursor
 
 import (
-	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -53,10 +52,7 @@ func TestAreaMovementStaysInside(t *testing.T) {
 }
 
 func TestAreaWithWriterDoesNotChangeGlobalCursor(t *testing.T) {
-	var global syncBuffer
-
-	SetTarget(&global)
-	t.Cleanup(func() { SetTarget(os.Stdout) })
+	global := useGlobalBuffer(t)
 
 	var buf syncBuffer
 
