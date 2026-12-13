@@ -50,11 +50,36 @@ func TestSequenceConstants(t *testing.T) {
 		"ClearScreenDownSequence": {ClearScreenDownSequence, "\x1b[J"},
 		"BeginSyncSequence":       {BeginSyncSequence, "\x1b[?2026h"},
 		"EndSyncSequence":         {EndSyncSequence, "\x1b[?2026l"},
+		"SaveSequence":            {SaveSequence, "\x1b7"},
+		"RestoreSequence":         {RestoreSequence, "\x1b8"},
+		"RequestPositionSequence": {RequestPositionSequence, "\x1b[?6n"},
 	}
 
 	for name, tt := range tests {
 		if tt.got != tt.want {
 			t.Errorf("%s = %q; want %q", name, tt.got, tt.want)
+		}
+	}
+}
+
+func TestPositionSequence(t *testing.T) {
+	t.Parallel()
+
+	maxInt := strconv.Itoa(math.MaxInt)
+
+	tests := []struct {
+		row, column int
+		want        string
+	}{
+		{0, 0, "\x1b[1;1H"},
+		{4, 9, "\x1b[5;10H"},
+		{-1, -7, "\x1b[1;1H"},
+		{math.MaxInt, math.MaxInt, "\x1b[" + maxInt + ";" + maxInt + "H"},
+	}
+
+	for _, tt := range tests {
+		if got := PositionSequence(tt.row, tt.column); got != tt.want {
+			t.Errorf("PositionSequence(%d, %d) = %q; want %q", tt.row, tt.column, got, tt.want)
 		}
 	}
 }

@@ -23,3 +23,17 @@ func ExampleUpSequence() {
 	// Output:
 	// "\x1b[?2026h\x1b[2A\x1b[1G\x1b[Jline 1\nline 2\n\x1b[?2026l"
 }
+
+// A status line at the top of the screen is drawn without losing the place
+// where the program writes its other output.
+func ExamplePositionSequence() {
+	frame := cursor.SaveSequence +
+		cursor.PositionSequence(0, 0) +
+		cursor.ClearLineSequence +
+		"3 of 10 files copied" +
+		cursor.RestoreSequence
+
+	fmt.Printf("%q\n", frame)
+	// Output:
+	// "\x1b7\x1b[1;1H\x1b[2K3 of 10 files copied\x1b8"
+}
