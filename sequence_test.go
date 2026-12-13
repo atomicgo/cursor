@@ -1,6 +1,10 @@
 package cursor
 
-import "testing"
+import (
+	"math"
+	"strconv"
+	"testing"
+)
 
 func TestSequenceFunctions(t *testing.T) {
 	t.Parallel()
@@ -23,6 +27,9 @@ func TestSequenceFunctions(t *testing.T) {
 		{"HorizontalAbsoluteSequence", HorizontalAbsoluteSequence, 0, "\x1b[1G"},
 		{"HorizontalAbsoluteSequence", HorizontalAbsoluteSequence, 9, "\x1b[10G"},
 		{"HorizontalAbsoluteSequence", HorizontalAbsoluteSequence, -3, "\x1b[1G"},
+		{"HorizontalAbsoluteSequence", HorizontalAbsoluteSequence, math.MaxInt, "\x1b[" + strconv.Itoa(math.MaxInt) + "G"},
+		{"HorizontalAbsoluteSequence", HorizontalAbsoluteSequence, math.MinInt, "\x1b[1G"},
+		{"UpSequence", UpSequence, math.MaxInt, "\x1b[" + strconv.Itoa(math.MaxInt) + "A"},
 	}
 
 	for _, tt := range tests {

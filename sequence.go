@@ -1,6 +1,9 @@
 package cursor
 
-import "strconv"
+import (
+	"math"
+	"strconv"
+)
 
 // The escape sequences that take no parameter. Write them to a buffer to build
 // a whole frame, then write the buffer to the terminal at once. A Windows
@@ -53,8 +56,13 @@ func LeftSequence(n int) string {
 // HorizontalAbsoluteSequence returns the escape sequence that moves the cursor
 // to column n of the current line. Columns start at 0; a negative n is 0.
 func HorizontalAbsoluteSequence(n int) string {
-	// Terminal columns start at 1.
-	return csi(max(n, 0)+1, 'G')
+	return csi(oneBased(n), 'G')
+}
+
+// oneBased converts the 0-based position n to the 1-based parameter that
+// terminals expect. A negative n is 0, and math.MaxInt stays math.MaxInt.
+func oneBased(n int) int {
+	return min(max(n, 0), math.MaxInt-1) + 1
 }
 
 // csi returns the control sequence with the parameter n and the final byte, or
