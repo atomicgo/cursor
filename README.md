@@ -40,7 +40,7 @@
 </a>
 
 <a href="https://codecov.io/gh/atomicgo/cursor">
-<!-- unittestcount:start --><img src="https://img.shields.io/badge/Unit_Tests-13-magenta?style=flat-square" alt="Unit test count"><!-- unittestcount:end -->
+<!-- unittestcount:start --><img src="https://img.shields.io/badge/Unit_Tests-25-magenta?style=flat-square" alt="Unit test count"><!-- unittestcount:end -->
 </a>
 
 <a href="https://opensource.org/licenses/MIT" target="_blank">
@@ -91,7 +91,7 @@ import "atomicgo.dev/cursor"
 
 Package cursor contains cross\-platform methods to move the terminal cursor in different directions. This package can be used to create interactive CLI tools and games, live charts, algorithm visualizations and other updatable output of any kind.
 
-A Cursor and an Area write to any io.Writer. The package level functions move the cursor of os.Stdout. To draw a whole frame with a single write, build it from the sequence strings, such as UpSequence and ClearLineSequence, and wrap it in BeginSyncSequence and EndSyncSequence, so terminals with synchronized output draw it at once.
+A Cursor and an Area write to any io.Writer. The package level functions move the cursor of os.Stdout. To draw a whole frame with a single write, build it from the sequence strings, such as UpSequence and ClearLineSequence, and wrap it in BeginSyncSequence and EndSyncSequence, so terminals with synchronized output draw it at once. On Windows, call EnableVirtualTerminal for the writer first, so the console interprets the sequences.
 
 Works nicely with https://github.com/atomicgo/keyboard
 
@@ -108,14 +108,17 @@ Special thanks to github.com/k0kubun/go\-ansi which this project is based on.
 - [func Down\(n int\)](<#Down>)
 - [func DownAndClear\(n int\)](<#DownAndClear>)
 - [func DownSequence\(n int\) string](<#DownSequence>)
+- [func EnableVirtualTerminal\(w io.Writer\) \(restore func\(\), err error\)](<#EnableVirtualTerminal>)
 - [func Hide\(\)](<#Hide>)
 - [func HorizontalAbsolute\(n int\)](<#HorizontalAbsolute>)
 - [func HorizontalAbsoluteSequence\(n int\) string](<#HorizontalAbsoluteSequence>)
 - [func Left\(n int\)](<#Left>)
 - [func LeftSequence\(n int\) string](<#LeftSequence>)
 - [func Move\(x, y int\)](<#Move>)
+- [func PositionSequence\(row, column int\) string](<#PositionSequence>)
 - [func Right\(n int\)](<#Right>)
 - [func RightSequence\(n int\) string](<#RightSequence>)
+- [func SetTarget\(w Writer\)](<#SetTarget>)
 - [func Show\(\)](<#Show>)
 - [func StartOfLine\(\)](<#StartOfLine>)
 - [func StartOfLineDown\(n int\)](<#StartOfLineDown>)
@@ -142,21 +145,32 @@ Special thanks to github.com/k0kubun/go\-ansi which this project is based on.
   - [func \(area Area\) WithWriter\(writer io.Writer\) Area](<#Area.WithWriter>)
 - [type Cursor](<#Cursor>)
   - [func NewCursor\(\) \*Cursor](<#NewCursor>)
+  - [func \(c \*Cursor\) Bottom\(\)](<#Cursor.Bottom>)
   - [func \(c \*Cursor\) Clear\(\)](<#Cursor.Clear>)
   - [func \(c \*Cursor\) ClearLine\(\)](<#Cursor.ClearLine>)
+  - [func \(c \*Cursor\) ClearLinesDown\(n int\)](<#Cursor.ClearLinesDown>)
+  - [func \(c \*Cursor\) ClearLinesUp\(n int\)](<#Cursor.ClearLinesUp>)
+  - [func \(c \*Cursor\) ClearScreenDown\(\)](<#Cursor.ClearScreenDown>)
   - [func \(c \*Cursor\) Down\(n int\)](<#Cursor.Down>)
+  - [func \(c \*Cursor\) DownAndClear\(n int\)](<#Cursor.DownAndClear>)
   - [func \(c \*Cursor\) Hide\(\)](<#Cursor.Hide>)
   - [func \(c \*Cursor\) HorizontalAbsolute\(n int\)](<#Cursor.HorizontalAbsolute>)
   - [func \(c \*Cursor\) Left\(n int\)](<#Cursor.Left>)
+  - [func \(c \*Cursor\) Move\(x, y int\)](<#Cursor.Move>)
   - [func \(c \*Cursor\) Right\(n int\)](<#Cursor.Right>)
   - [func \(c \*Cursor\) Show\(\)](<#Cursor.Show>)
+  - [func \(c \*Cursor\) StartOfLine\(\)](<#Cursor.StartOfLine>)
+  - [func \(c \*Cursor\) StartOfLineDown\(n int\)](<#Cursor.StartOfLineDown>)
+  - [func \(c \*Cursor\) StartOfLineUp\(n int\)](<#Cursor.StartOfLineUp>)
   - [func \(c \*Cursor\) Up\(n int\)](<#Cursor.Up>)
+  - [func \(c \*Cursor\) UpAndClear\(n int\)](<#Cursor.UpAndClear>)
   - [func \(c \*Cursor\) WithWriter\(w io.Writer\) \*Cursor](<#Cursor.WithWriter>)
+- [type Writer](<#Writer>)
 
 
 ## Constants
 
-<a name="HideSequence"></a>The escape sequences that take no parameter. Write them to a buffer to build a whole frame, then write the buffer to the terminal at once. A Windows console needs virtual terminal processing on to interpret them; a Cursor turns it on for its writer.
+<a name="HideSequence"></a>The escape sequences that take no parameter. Write them to a buffer to build a whole frame, then write the buffer to the terminal at once. A Windows console interprets them only with virtual terminal processing on, which EnableVirtualTerminal turns on.
 
 ```go
 const (
@@ -177,20 +191,33 @@ const (
     // EndSyncSequence ends synchronized output and draws what was written
     // since BeginSyncSequence.
     EndSyncSequence = "\x1b[?2026l"
+    // SaveSequence saves the cursor position and the text attributes (DECSC).
+    SaveSequence = "\x1b7"
+    // RestoreSequence moves the cursor to the position saved by SaveSequence
+    // and restores the text attributes (DECRC).
+    RestoreSequence = "\x1b8"
+    // RequestPositionSequence asks the terminal for the cursor position
+    // (DECXCPR). The terminal answers on its input with "\x1b[?row;columnR",
+    // where row and column start at 1; some terminals add a page number as a
+    // third parameter. Unlike the answer to "\x1b[6n", the answer cannot be
+    // mistaken for a function key with modifiers, such as Shift+F3
+    // ("\x1b[1;2R"). Read the answer with a timeout, since a terminal without
+    // the request does not answer.
+    RequestPositionSequence = "\x1b[?6n"
 )
 ```
 
 <a name="Bottom"></a>
-## func [Bottom](<https://github.com/atomicgo/cursor/blob/main/utils.go#L84>)
+## func [Bottom](<https://github.com/atomicgo/cursor/blob/main/utils.go#L78>)
 
 ```go
 func Bottom()
 ```
 
-Bottom moves the cursor to the bottom of the terminal. This is done by calculating how many lines were moved by Up and Down.
+Bottom moves the cursor down by the lines it was moved up since the last Bottom, then to the start of the line.
 
 <a name="Clear"></a>
-## func [Clear](<https://github.com/atomicgo/cursor/blob/main/utils.go#L78>)
+## func [Clear](<https://github.com/atomicgo/cursor/blob/main/utils.go#L72>)
 
 ```go
 func Clear()
@@ -199,7 +226,7 @@ func Clear()
 Clear clears the line from the cursor position to its end.
 
 <a name="ClearLine"></a>
-## func [ClearLine](<https://github.com/atomicgo/cursor/blob/main/utils.go#L73>)
+## func [ClearLine](<https://github.com/atomicgo/cursor/blob/main/utils.go#L67>)
 
 ```go
 func ClearLine()
@@ -208,25 +235,25 @@ func ClearLine()
 ClearLine clears the current line.
 
 <a name="ClearLinesDown"></a>
-## func [ClearLinesDown](<https://github.com/atomicgo/cursor/blob/main/utils.go#L148>)
+## func [ClearLinesDown](<https://github.com/atomicgo/cursor/blob/main/utils.go#L119>)
 
 ```go
 func ClearLinesDown(n int)
 ```
 
-ClearLinesDown clears n lines downwards from the current position and moves the cursor.
+ClearLinesDown moves the cursor down and clears the line, n times.
 
 <a name="ClearLinesUp"></a>
-## func [ClearLinesUp](<https://github.com/atomicgo/cursor/blob/main/utils.go#L141>)
+## func [ClearLinesUp](<https://github.com/atomicgo/cursor/blob/main/utils.go#L114>)
 
 ```go
 func ClearLinesUp(n int)
 ```
 
-ClearLinesUp clears n lines upwards from the current position and moves the cursor.
+ClearLinesUp moves the cursor up and clears the line, n times.
 
 <a name="Down"></a>
-## func [Down](<https://github.com/atomicgo/cursor/blob/main/utils.go#L30>)
+## func [Down](<https://github.com/atomicgo/cursor/blob/main/utils.go#L32>)
 
 ```go
 func Down(n int)
@@ -235,7 +262,7 @@ func Down(n int)
 Down moves the cursor n lines down relative to the current position.
 
 <a name="DownAndClear"></a>
-## func [DownAndClear](<https://github.com/atomicgo/cursor/blob/main/utils.go#L119>)
+## func [DownAndClear](<https://github.com/atomicgo/cursor/blob/main/utils.go#L103>)
 
 ```go
 func DownAndClear(n int)
@@ -244,7 +271,7 @@ func DownAndClear(n int)
 DownAndClear moves the cursor down by n lines, then clears the line.
 
 <a name="DownSequence"></a>
-## func [DownSequence](<https://github.com/atomicgo/cursor/blob/main/sequence.go#L37>)
+## func [DownSequence](<https://github.com/atomicgo/cursor/blob/main/sequence.go#L53>)
 
 ```go
 func DownSequence(n int) string
@@ -252,8 +279,21 @@ func DownSequence(n int) string
 
 DownSequence returns the escape sequence that moves the cursor n lines down, or an empty string if n is not positive.
 
+<a name="EnableVirtualTerminal"></a>
+## func [EnableVirtualTerminal](<https://github.com/atomicgo/cursor/blob/main/console.go#L21>)
+
+```go
+func EnableVirtualTerminal(w io.Writer) (restore func(), err error)
+```
+
+EnableVirtualTerminal turns on virtual terminal processing if w is the output of a Windows console, so the console interprets escape sequences instead of printing them. Call it before you write the sequence strings of this package yourself; a Cursor and an Area call it before each write, so they turn the mode on again if other code turned it off.
+
+A writer counts as a console only through its Fd method, as \*os.File has it; for a bufio.Writer around os.Stdout, call EnableVirtualTerminal with os.Stdout. Other writers, files, pipes and console input stay untouched, and the function returns a nil error for them. Outside of Windows it does nothing.
+
+The returned restore function turns virtual terminal processing off again, if EnableVirtualTerminal turned it on. Cursor and Area never call it: they leave the mode on when the program exits, so the console keeps interpreting sequences, as Windows Terminal does by default.
+
 <a name="Hide"></a>
-## func [Hide](<https://github.com/atomicgo/cursor/blob/main/utils.go#L68>)
+## func [Hide](<https://github.com/atomicgo/cursor/blob/main/utils.go#L62>)
 
 ```go
 func Hide()
@@ -262,7 +302,7 @@ func Hide()
 Hide the cursor. Don't forget to show the cursor at least at the end of your application with Show. Otherwise the user might have a terminal with a permanently hidden cursor, until they reopen the terminal.
 
 <a name="HorizontalAbsolute"></a>
-## func [HorizontalAbsolute](<https://github.com/atomicgo/cursor/blob/main/utils.go#L54>)
+## func [HorizontalAbsolute](<https://github.com/atomicgo/cursor/blob/main/utils.go#L48>)
 
 ```go
 func HorizontalAbsolute(n int)
@@ -271,7 +311,7 @@ func HorizontalAbsolute(n int)
 HorizontalAbsolute moves the cursor to n horizontally. The position n is absolute to the start of the line.
 
 <a name="HorizontalAbsoluteSequence"></a>
-## func [HorizontalAbsoluteSequence](<https://github.com/atomicgo/cursor/blob/main/sequence.go#L55>)
+## func [HorizontalAbsoluteSequence](<https://github.com/atomicgo/cursor/blob/main/sequence.go#L71>)
 
 ```go
 func HorizontalAbsoluteSequence(n int) string
@@ -280,7 +320,7 @@ func HorizontalAbsoluteSequence(n int) string
 HorizontalAbsoluteSequence returns the escape sequence that moves the cursor to column n of the current line. Columns start at 0; a negative n is 0.
 
 <a name="Left"></a>
-## func [Left](<https://github.com/atomicgo/cursor/blob/main/utils.go#L48>)
+## func [Left](<https://github.com/atomicgo/cursor/blob/main/utils.go#L42>)
 
 ```go
 func Left(n int)
@@ -289,7 +329,7 @@ func Left(n int)
 Left moves the cursor n characters to the left relative to the current position.
 
 <a name="LeftSequence"></a>
-## func [LeftSequence](<https://github.com/atomicgo/cursor/blob/main/sequence.go#L49>)
+## func [LeftSequence](<https://github.com/atomicgo/cursor/blob/main/sequence.go#L65>)
 
 ```go
 func LeftSequence(n int) string
@@ -298,7 +338,7 @@ func LeftSequence(n int) string
 LeftSequence returns the escape sequence that moves the cursor n columns to the left, or an empty string if n is not positive.
 
 <a name="Move"></a>
-## func [Move](<https://github.com/atomicgo/cursor/blob/main/utils.go#L126>)
+## func [Move](<https://github.com/atomicgo/cursor/blob/main/utils.go#L109>)
 
 ```go
 func Move(x, y int)
@@ -306,8 +346,49 @@ func Move(x, y int)
 
 Move moves the cursor relative by x and y. A positive x moves it right, a positive y moves it up.
 
+<a name="PositionSequence"></a>
+## func [PositionSequence](<https://github.com/atomicgo/cursor/blob/main/sequence.go#L78>)
+
+```go
+func PositionSequence(row, column int) string
+```
+
+PositionSequence returns the escape sequence that moves the cursor to row and column of the screen \(CUP\). Rows and columns start at 0 at the top left corner; a negative row or column is 0.
+
+
+
+A status line at the top of the screen is drawn without losing the place where the program writes its other output.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"atomicgo.dev/cursor"
+)
+
+func main() {
+	frame := cursor.SaveSequence +
+		cursor.PositionSequence(0, 0) +
+		cursor.ClearLineSequence +
+		"3 of 10 files copied" +
+		cursor.RestoreSequence
+
+	fmt.Printf("%q\n", frame)
+}
+```
+
+#### Output
+
+```
+"\x1b7\x1b[1;1H\x1b[2K3 of 10 files copied\x1b8"
+```
+
+
+
 <a name="Right"></a>
-## func [Right](<https://github.com/atomicgo/cursor/blob/main/utils.go#L43>)
+## func [Right](<https://github.com/atomicgo/cursor/blob/main/utils.go#L37>)
 
 ```go
 func Right(n int)
@@ -316,7 +397,7 @@ func Right(n int)
 Right moves the cursor n characters to the right relative to the current position.
 
 <a name="RightSequence"></a>
-## func [RightSequence](<https://github.com/atomicgo/cursor/blob/main/sequence.go#L43>)
+## func [RightSequence](<https://github.com/atomicgo/cursor/blob/main/sequence.go#L59>)
 
 ```go
 func RightSequence(n int) string
@@ -324,8 +405,19 @@ func RightSequence(n int) string
 
 RightSequence returns the escape sequence that moves the cursor n columns to the right, or an empty string if n is not positive.
 
+<a name="SetTarget"></a>
+## func [SetTarget](<https://github.com/atomicgo/cursor/blob/main/utils.go#L22>)
+
+```go
+func SetTarget(w Writer)
+```
+
+SetTarget sets the writer of the package level functions. A nil writer is ignored. Cursors and Areas keep their own writers.
+
+Deprecated: Use NewCursor\(\).WithWriter\(w\) and the methods of the Cursor.
+
 <a name="Show"></a>
-## func [Show](<https://github.com/atomicgo/cursor/blob/main/utils.go#L61>)
+## func [Show](<https://github.com/atomicgo/cursor/blob/main/utils.go#L55>)
 
 ```go
 func Show()
@@ -334,7 +426,7 @@ func Show()
 Show the cursor if it was hidden previously. Don't forget to show the cursor at least at the end of your application. Otherwise the user might have a terminal with a permanently hidden cursor, until they reopen the terminal.
 
 <a name="StartOfLine"></a>
-## func [StartOfLine](<https://github.com/atomicgo/cursor/blob/main/utils.go#L96>)
+## func [StartOfLine](<https://github.com/atomicgo/cursor/blob/main/utils.go#L83>)
 
 ```go
 func StartOfLine()
@@ -343,25 +435,25 @@ func StartOfLine()
 StartOfLine moves the cursor to the start of the current line.
 
 <a name="StartOfLineDown"></a>
-## func [StartOfLineDown](<https://github.com/atomicgo/cursor/blob/main/utils.go#L101>)
+## func [StartOfLineDown](<https://github.com/atomicgo/cursor/blob/main/utils.go#L88>)
 
 ```go
 func StartOfLineDown(n int)
 ```
 
-StartOfLineDown moves the cursor down by n lines, then moves to cursor to the start of the line.
+StartOfLineDown moves the cursor down by n lines, then moves the cursor to the start of the line.
 
 <a name="StartOfLineUp"></a>
-## func [StartOfLineUp](<https://github.com/atomicgo/cursor/blob/main/utils.go#L107>)
+## func [StartOfLineUp](<https://github.com/atomicgo/cursor/blob/main/utils.go#L93>)
 
 ```go
 func StartOfLineUp(n int)
 ```
 
-StartOfLineUp moves the cursor up by n lines, then moves to cursor to the start of the line.
+StartOfLineUp moves the cursor up by n lines, then moves the cursor to the start of the line.
 
 <a name="Up"></a>
-## func [Up](<https://github.com/atomicgo/cursor/blob/main/utils.go#L17>)
+## func [Up](<https://github.com/atomicgo/cursor/blob/main/utils.go#L27>)
 
 ```go
 func Up(n int)
@@ -370,7 +462,7 @@ func Up(n int)
 Up moves the cursor n lines up relative to the current position.
 
 <a name="UpAndClear"></a>
-## func [UpAndClear](<https://github.com/atomicgo/cursor/blob/main/utils.go#L113>)
+## func [UpAndClear](<https://github.com/atomicgo/cursor/blob/main/utils.go#L98>)
 
 ```go
 func UpAndClear(n int)
@@ -379,7 +471,7 @@ func UpAndClear(n int)
 UpAndClear moves the cursor up by n lines, then clears the line.
 
 <a name="UpSequence"></a>
-## func [UpSequence](<https://github.com/atomicgo/cursor/blob/main/sequence.go#L31>)
+## func [UpSequence](<https://github.com/atomicgo/cursor/blob/main/sequence.go#L47>)
 
 ```go
 func UpSequence(n int) string
@@ -424,13 +516,15 @@ func main() {
 
 
 <a name="Area"></a>
-## type [Area](<https://github.com/atomicgo/cursor/blob/main/area.go#L20-L26>)
+## type [Area](<https://github.com/atomicgo/cursor/blob/main/area.go#L28-L33>)
 
 Area displays content which can be updated on the fly. You can use this to create live output, charts, dropdowns, etc.
 
 An Area counts its lines by "\\n" and does not know the terminal width. A line wider than the terminal wraps to more rows than the Area clears, so keep every line of the content narrower than the terminal.
 
-Create an Area with NewArea. All methods are safe for concurrent use, except WithWriter, which is meant to configure the Area before it is used.
+Each method builds its content and escape sequences in a buffer and writes it with a single Write, so output of other goroutines cannot land inside a frame. An Area does not wrap a frame in BeginSyncSequence and EndSyncSequence; build the frame from the sequence strings to do that. The writer receives the escape sequences whether it is a terminal or not.
+
+Create an Area with NewArea. All methods are safe for concurrent use, except WithWriter, which is meant to configure the Area before it is used. Pass an Area by pointer once it has drawn content: a copy counts the lines on its own, so the original and the copy clear the wrong number of lines.
 
 ```go
 type Area struct {
@@ -439,7 +533,7 @@ type Area struct {
 ```
 
 <a name="NewArea"></a>
-### func [NewArea](<https://github.com/atomicgo/cursor/blob/main/area.go#L32>)
+### func [NewArea](<https://github.com/atomicgo/cursor/blob/main/area.go#L39>)
 
 ```go
 func NewArea() Area
@@ -448,7 +542,7 @@ func NewArea() Area
 NewArea returns a new Area that writes to os.Stdout.
 
 <a name="Area.Bottom"></a>
-### func \(\*Area\) [Bottom](<https://github.com/atomicgo/cursor/blob/main/area.go#L107>)
+### func \(\*Area\) [Bottom](<https://github.com/atomicgo/cursor/blob/main/area.go#L90>)
 
 ```go
 func (area *Area) Bottom()
@@ -457,7 +551,7 @@ func (area *Area) Bottom()
 Bottom moves the cursor to the bottom of the area. This is done by calculating how many lines were moved by Up and Down.
 
 <a name="Area.Clear"></a>
-### func \(\*Area\) [Clear](<https://github.com/atomicgo/cursor/blob/main/area.go#L74>)
+### func \(\*Area\) [Clear](<https://github.com/atomicgo/cursor/blob/main/area.go#L59>)
 
 ```go
 func (area *Area) Clear()
@@ -466,7 +560,7 @@ func (area *Area) Clear()
 Clear clears the content of the Area.
 
 <a name="Area.ClearLinesDown"></a>
-### func \(\*Area\) [ClearLinesDown](<https://github.com/atomicgo/cursor/blob/main/area.go#L186>)
+### func \(\*Area\) [ClearLinesDown](<https://github.com/atomicgo/cursor/blob/main/area.go#L161>)
 
 ```go
 func (area *Area) ClearLinesDown(n int)
@@ -475,7 +569,7 @@ func (area *Area) ClearLinesDown(n int)
 ClearLinesDown clears n lines downwards from the current position and moves the cursor.
 
 <a name="Area.ClearLinesUp"></a>
-### func \(\*Area\) [ClearLinesUp](<https://github.com/atomicgo/cursor/blob/main/area.go#L179>)
+### func \(\*Area\) [ClearLinesUp](<https://github.com/atomicgo/cursor/blob/main/area.go#L156>)
 
 ```go
 func (area *Area) ClearLinesUp(n int)
@@ -484,7 +578,7 @@ func (area *Area) ClearLinesUp(n int)
 ClearLinesUp clears n lines upwards from the current position and moves the cursor.
 
 <a name="Area.Down"></a>
-### func \(\*Area\) [Down](<https://github.com/atomicgo/cursor/blob/main/area.go#L99>)
+### func \(\*Area\) [Down](<https://github.com/atomicgo/cursor/blob/main/area.go#L84>)
 
 ```go
 func (area *Area) Down(n int)
@@ -493,7 +587,7 @@ func (area *Area) Down(n int)
 Down moves the cursor of the area down n lines, but not below the bottom of the Area.
 
 <a name="Area.DownAndClear"></a>
-### func \(\*Area\) [DownAndClear](<https://github.com/atomicgo/cursor/blob/main/area.go#L153>)
+### func \(\*Area\) [DownAndClear](<https://github.com/atomicgo/cursor/blob/main/area.go#L130>)
 
 ```go
 func (area *Area) DownAndClear(n int)
@@ -502,7 +596,7 @@ func (area *Area) DownAndClear(n int)
 DownAndClear moves the cursor down by n lines, then clears the line.
 
 <a name="Area.Move"></a>
-### func \(\*Area\) [Move](<https://github.com/atomicgo/cursor/blob/main/area.go#L162>)
+### func \(\*Area\) [Move](<https://github.com/atomicgo/cursor/blob/main/area.go#L139>)
 
 ```go
 func (area *Area) Move(x, y int)
@@ -511,7 +605,7 @@ func (area *Area) Move(x, y int)
 Move moves the cursor relative by x and y. A positive x moves it right, a positive y moves it up.
 
 <a name="Area.StartOfLine"></a>
-### func \(\*Area\) [StartOfLine](<https://github.com/atomicgo/cursor/blob/main/area.go#L122>)
+### func \(\*Area\) [StartOfLine](<https://github.com/atomicgo/cursor/blob/main/area.go#L101>)
 
 ```go
 func (area *Area) StartOfLine()
@@ -520,25 +614,25 @@ func (area *Area) StartOfLine()
 StartOfLine moves the cursor to the start of the current line.
 
 <a name="Area.StartOfLineDown"></a>
-### func \(\*Area\) [StartOfLineDown](<https://github.com/atomicgo/cursor/blob/main/area.go#L129>)
+### func \(\*Area\) [StartOfLineDown](<https://github.com/atomicgo/cursor/blob/main/area.go#L106>)
 
 ```go
 func (area *Area) StartOfLineDown(n int)
 ```
 
-StartOfLineDown moves the cursor down by n lines, then moves to cursor to the start of the line.
+StartOfLineDown moves the cursor down by n lines, then moves the cursor to the start of the line.
 
 <a name="Area.StartOfLineUp"></a>
-### func \(\*Area\) [StartOfLineUp](<https://github.com/atomicgo/cursor/blob/main/area.go#L137>)
+### func \(\*Area\) [StartOfLineUp](<https://github.com/atomicgo/cursor/blob/main/area.go#L114>)
 
 ```go
 func (area *Area) StartOfLineUp(n int)
 ```
 
-StartOfLineUp moves the cursor up by n lines, then moves to cursor to the start of the line.
+StartOfLineUp moves the cursor up by n lines, then moves the cursor to the start of the line.
 
 <a name="Area.Top"></a>
-### func \(\*Area\) [Top](<https://github.com/atomicgo/cursor/blob/main/area.go#L115>)
+### func \(\*Area\) [Top](<https://github.com/atomicgo/cursor/blob/main/area.go#L96>)
 
 ```go
 func (area *Area) Top()
@@ -547,7 +641,7 @@ func (area *Area) Top()
 Top moves the cursor to the top of the area. This is done by calculating how many lines were moved by Up and Down.
 
 <a name="Area.Up"></a>
-### func \(\*Area\) [Up](<https://github.com/atomicgo/cursor/blob/main/area.go#L92>)
+### func \(\*Area\) [Up](<https://github.com/atomicgo/cursor/blob/main/area.go#L79>)
 
 ```go
 func (area *Area) Up(n int)
@@ -556,7 +650,7 @@ func (area *Area) Up(n int)
 Up moves the cursor of the area up n lines, but not above the top of the Area.
 
 <a name="Area.UpAndClear"></a>
-### func \(\*Area\) [UpAndClear](<https://github.com/atomicgo/cursor/blob/main/area.go#L145>)
+### func \(\*Area\) [UpAndClear](<https://github.com/atomicgo/cursor/blob/main/area.go#L122>)
 
 ```go
 func (area *Area) UpAndClear(n int)
@@ -565,16 +659,16 @@ func (area *Area) UpAndClear(n int)
 UpAndClear moves the cursor up by n lines, then clears the line.
 
 <a name="Area.Update"></a>
-### func \(\*Area\) [Update](<https://github.com/atomicgo/cursor/blob/main/area.go#L82>)
+### func \(\*Area\) [Update](<https://github.com/atomicgo/cursor/blob/main/area.go#L68>)
 
 ```go
 func (area *Area) Update(content string)
 ```
 
-Update overwrites the content of the Area and adjusts its height to the number of "\\n" in content.
+Update overwrites the content of the Area and adjusts its height to the number of "\\n" in content. On a terminal, and on Windows for every writer, it writes each "\\n" as "\\r\\n", so each line starts in the first column, also while the terminal is in raw mode. Other writers receive content unchanged.
 
 <a name="Area.WithWriter"></a>
-### func \(Area\) [WithWriter](<https://github.com/atomicgo/cursor/blob/main/area.go#L42>)
+### func \(Area\) [WithWriter](<https://github.com/atomicgo/cursor/blob/main/area.go#L48>)
 
 ```go
 func (area Area) WithWriter(writer io.Writer) Area
@@ -583,13 +677,13 @@ func (area Area) WithWriter(writer io.Writer) Area
 WithWriter returns a copy of the Area that writes its content and its cursor movements to writer. A nil writer is ignored.
 
 <a name="Cursor"></a>
-## type [Cursor](<https://github.com/atomicgo/cursor/blob/main/cursor.go#L17-L22>)
+## type [Cursor](<https://github.com/atomicgo/cursor/blob/main/cursor.go#L20-L26>)
 
 Cursor moves the terminal cursor of a writer. You can use this to create live output, charts, dropdowns, etc.
 
-A Cursor writes ANSI escape sequences. On Windows, before its first write to a console, it turns on virtual terminal processing, which every console of Windows 10 and later supports.
+A Cursor writes ANSI escape sequences. On Windows, before each write to a console, it turns on virtual terminal processing with EnableVirtualTerminal, which every console of Windows 10 and later supports.
 
-All methods are safe for concurrent use.
+A Cursor counts the lines it moved up, so Bottom can return below the lowest line it wrote to. All methods are safe for concurrent use, and each method writes its sequences with a single Write.
 
 ```go
 type Cursor struct {
@@ -598,7 +692,7 @@ type Cursor struct {
 ```
 
 <a name="NewCursor"></a>
-### func [NewCursor](<https://github.com/atomicgo/cursor/blob/main/cursor.go#L25>)
+### func [NewCursor](<https://github.com/atomicgo/cursor/blob/main/cursor.go#L29>)
 
 ```go
 func NewCursor() *Cursor
@@ -606,8 +700,17 @@ func NewCursor() *Cursor
 
 NewCursor creates a new Cursor instance writing to os.Stdout.
 
+<a name="Cursor.Bottom"></a>
+### func \(\*Cursor\) [Bottom](<https://github.com/atomicgo/cursor/blob/main/cursor.go#L102>)
+
+```go
+func (c *Cursor) Bottom()
+```
+
+Bottom moves the cursor down by the lines it was moved up since the last Bottom, then to the start of the line.
+
 <a name="Cursor.Clear"></a>
-### func \(\*Cursor\) [Clear](<https://github.com/atomicgo/cursor/blob/main/cursor.go#L96>)
+### func \(\*Cursor\) [Clear](<https://github.com/atomicgo/cursor/blob/main/cursor.go#L91>)
 
 ```go
 func (c *Cursor) Clear()
@@ -616,7 +719,7 @@ func (c *Cursor) Clear()
 Clear clears the line from the cursor position to its end.
 
 <a name="Cursor.ClearLine"></a>
-### func \(\*Cursor\) [ClearLine](<https://github.com/atomicgo/cursor/blob/main/cursor.go#L91>)
+### func \(\*Cursor\) [ClearLine](<https://github.com/atomicgo/cursor/blob/main/cursor.go#L86>)
 
 ```go
 func (c *Cursor) ClearLine()
@@ -624,8 +727,35 @@ func (c *Cursor) ClearLine()
 
 ClearLine clears the current line.
 
+<a name="Cursor.ClearLinesDown"></a>
+### func \(\*Cursor\) [ClearLinesDown](<https://github.com/atomicgo/cursor/blob/main/cursor.go#L177>)
+
+```go
+func (c *Cursor) ClearLinesDown(n int)
+```
+
+ClearLinesDown moves the cursor down and clears the line, n times.
+
+<a name="Cursor.ClearLinesUp"></a>
+### func \(\*Cursor\) [ClearLinesUp](<https://github.com/atomicgo/cursor/blob/main/cursor.go#L167>)
+
+```go
+func (c *Cursor) ClearLinesUp(n int)
+```
+
+ClearLinesUp moves the cursor up and clears the line, n times.
+
+<a name="Cursor.ClearScreenDown"></a>
+### func \(\*Cursor\) [ClearScreenDown](<https://github.com/atomicgo/cursor/blob/main/cursor.go#L96>)
+
+```go
+func (c *Cursor) ClearScreenDown()
+```
+
+ClearScreenDown clears the screen from the cursor position to its end.
+
 <a name="Cursor.Down"></a>
-### func \(\*Cursor\) [Down](<https://github.com/atomicgo/cursor/blob/main/cursor.go#L50>)
+### func \(\*Cursor\) [Down](<https://github.com/atomicgo/cursor/blob/main/cursor.go#L51>)
 
 ```go
 func (c *Cursor) Down(n int)
@@ -633,8 +763,17 @@ func (c *Cursor) Down(n int)
 
 Down moves the cursor n lines down relative to the current position.
 
+<a name="Cursor.DownAndClear"></a>
+### func \(\*Cursor\) [DownAndClear](<https://github.com/atomicgo/cursor/blob/main/cursor.go#L141>)
+
+```go
+func (c *Cursor) DownAndClear(n int)
+```
+
+DownAndClear moves the cursor down by n lines, then clears the line.
+
 <a name="Cursor.Hide"></a>
-### func \(\*Cursor\) [Hide](<https://github.com/atomicgo/cursor/blob/main/cursor.go#L86>)
+### func \(\*Cursor\) [Hide](<https://github.com/atomicgo/cursor/blob/main/cursor.go#L81>)
 
 ```go
 func (c *Cursor) Hide()
@@ -643,7 +782,7 @@ func (c *Cursor) Hide()
 Hide the cursor. Don't forget to show the cursor at least at the end of your application with Show. Otherwise the user might have a terminal with a permanently hidden cursor, until they reopen the terminal.
 
 <a name="Cursor.HorizontalAbsolute"></a>
-### func \(\*Cursor\) [HorizontalAbsolute](<https://github.com/atomicgo/cursor/blob/main/cursor.go#L72>)
+### func \(\*Cursor\) [HorizontalAbsolute](<https://github.com/atomicgo/cursor/blob/main/cursor.go#L67>)
 
 ```go
 func (c *Cursor) HorizontalAbsolute(n int)
@@ -652,7 +791,7 @@ func (c *Cursor) HorizontalAbsolute(n int)
 HorizontalAbsolute moves the cursor to n horizontally. The position n is absolute to the start of the line.
 
 <a name="Cursor.Left"></a>
-### func \(\*Cursor\) [Left](<https://github.com/atomicgo/cursor/blob/main/cursor.go#L64>)
+### func \(\*Cursor\) [Left](<https://github.com/atomicgo/cursor/blob/main/cursor.go#L61>)
 
 ```go
 func (c *Cursor) Left(n int)
@@ -660,8 +799,17 @@ func (c *Cursor) Left(n int)
 
 Left moves the cursor n characters to the left relative to the current position.
 
+<a name="Cursor.Move"></a>
+### func \(\*Cursor\) [Move](<https://github.com/atomicgo/cursor/blob/main/cursor.go#L150>)
+
+```go
+func (c *Cursor) Move(x, y int)
+```
+
+Move moves the cursor relative by x and y. A positive x moves it right, a positive y moves it up.
+
 <a name="Cursor.Right"></a>
-### func \(\*Cursor\) [Right](<https://github.com/atomicgo/cursor/blob/main/cursor.go#L57>)
+### func \(\*Cursor\) [Right](<https://github.com/atomicgo/cursor/blob/main/cursor.go#L56>)
 
 ```go
 func (c *Cursor) Right(n int)
@@ -670,7 +818,7 @@ func (c *Cursor) Right(n int)
 Right moves the cursor n characters to the right relative to the current position.
 
 <a name="Cursor.Show"></a>
-### func \(\*Cursor\) [Show](<https://github.com/atomicgo/cursor/blob/main/cursor.go#L79>)
+### func \(\*Cursor\) [Show](<https://github.com/atomicgo/cursor/blob/main/cursor.go#L74>)
 
 ```go
 func (c *Cursor) Show()
@@ -678,8 +826,35 @@ func (c *Cursor) Show()
 
 Show the cursor if it was hidden previously. Don't forget to show the cursor at least at the end of your application. Otherwise the user might have a terminal with a permanently hidden cursor, until they reopen the terminal.
 
+<a name="Cursor.StartOfLine"></a>
+### func \(\*Cursor\) [StartOfLine](<https://github.com/atomicgo/cursor/blob/main/cursor.go#L112>)
+
+```go
+func (c *Cursor) StartOfLine()
+```
+
+StartOfLine moves the cursor to the start of the current line.
+
+<a name="Cursor.StartOfLineDown"></a>
+### func \(\*Cursor\) [StartOfLineDown](<https://github.com/atomicgo/cursor/blob/main/cursor.go#L117>)
+
+```go
+func (c *Cursor) StartOfLineDown(n int)
+```
+
+StartOfLineDown moves the cursor down by n lines, then moves the cursor to the start of the line.
+
+<a name="Cursor.StartOfLineUp"></a>
+### func \(\*Cursor\) [StartOfLineUp](<https://github.com/atomicgo/cursor/blob/main/cursor.go#L125>)
+
+```go
+func (c *Cursor) StartOfLineUp(n int)
+```
+
+StartOfLineUp moves the cursor up by n lines, then moves the cursor to the start of the line.
+
 <a name="Cursor.Up"></a>
-### func \(\*Cursor\) [Up](<https://github.com/atomicgo/cursor/blob/main/cursor.go#L43>)
+### func \(\*Cursor\) [Up](<https://github.com/atomicgo/cursor/blob/main/cursor.go#L46>)
 
 ```go
 func (c *Cursor) Up(n int)
@@ -687,14 +862,37 @@ func (c *Cursor) Up(n int)
 
 Up moves the cursor n lines up relative to the current position.
 
+<a name="Cursor.UpAndClear"></a>
+### func \(\*Cursor\) [UpAndClear](<https://github.com/atomicgo/cursor/blob/main/cursor.go#L133>)
+
+```go
+func (c *Cursor) UpAndClear(n int)
+```
+
+UpAndClear moves the cursor up by n lines, then clears the line.
+
 <a name="Cursor.WithWriter"></a>
-### func \(\*Cursor\) [WithWriter](<https://github.com/atomicgo/cursor/blob/main/cursor.go#L31>)
+### func \(\*Cursor\) [WithWriter](<https://github.com/atomicgo/cursor/blob/main/cursor.go#L35>)
 
 ```go
 func (c *Cursor) WithWriter(w io.Writer) *Cursor
 ```
 
 WithWriter sets the writer the cursor writes to and returns the cursor. A nil writer is ignored.
+
+<a name="Writer"></a>
+## type [Writer](<https://github.com/atomicgo/cursor/blob/main/utils.go#L13-L16>)
+
+Writer is an io.Writer with a file descriptor.
+
+Deprecated: Cursor.WithWriter and Area.WithWriter accept any io.Writer.
+
+```go
+type Writer interface {
+    io.Writer
+    Fd() uintptr
+}
+```
 
 Generated by [gomarkdoc](<https://github.com/princjef/gomarkdoc>)
 
