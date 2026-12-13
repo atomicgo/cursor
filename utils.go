@@ -1,9 +1,12 @@
 package cursor
 
-import "sync"
+import (
+	"io"
+	"sync"
+)
 
-// The package level functions move the cursor of os.Stdout. Use a Cursor to
-// write to any other writer.
+// The package level functions move the cursor of os.Stdout, or of the writer
+// passed to SetTarget. Use a Cursor to write to any other writer.
 
 var (
 	cursor = NewCursor() //nolint:gochecknoglobals // The package level helpers share one cursor.
@@ -12,6 +15,22 @@ var (
 	autoheightMu sync.Mutex //nolint:gochecknoglobals // Guards autoheight.
 	autoheight   int        //nolint:gochecknoglobals // Used by Bottom.
 )
+
+// Writer is an io.Writer with a file descriptor.
+//
+// Deprecated: Cursor.WithWriter and Area.WithWriter accept any io.Writer.
+type Writer interface {
+	io.Writer
+	Fd() uintptr
+}
+
+// SetTarget sets the writer of the package level functions. A nil writer is
+// ignored. Cursors and Areas keep their own writers.
+//
+// Deprecated: Use NewCursor().WithWriter(w) and the methods of the Cursor.
+func SetTarget(w Writer) {
+	cursor.WithWriter(w)
+}
 
 // Up moves the cursor n lines up relative to the current position.
 func Up(n int) {

@@ -161,3 +161,45 @@ func TestGlobalHelpersConcurrently(t *testing.T) {
 		t.Error("concurrent package level calls wrote nothing; want output")
 	}
 }
+
+// fdBuffer is a syncBuffer with a file descriptor, so it satisfies Writer.
+type fdBuffer struct {
+	syncBuffer
+}
+
+func (*fdBuffer) Fd() uintptr { return 0 }
+
+func TestSetTargetRedirectsPackageLevelFunctions(t *testing.T) {
+	useGlobalBuffer(t)
+
+	var target fdBuffer
+
+	var w Writer = &target
+
+	SetTarget(w)
+	Up(2)
+	SetTarget(nil)
+	Hide()
+
+	if got, want := target.take(), "\x1b[2A\x1b[?25l"; got != want {
+		t.Errorf("Up(2), Hide() after SetTarget wrote %q; want %q", got, want)
+	}
+}
+
+func TestSetTargetDoesNotChangeAreas(t *testing.T) {
+	useGlobalBuffer(t)
+
+	var target fdBuffer
+
+	var buf syncBuffer
+
+	area := NewArea().WithWriter(&buf)
+
+	SetTarget(&target)
+	area.Update("x\n")
+	area.Up(1)
+
+	if got := target.take(); got != "" {
+		t.Errorf("Area wrote %q to the SetTarget writer; want nothing", got)
+	}
+}
