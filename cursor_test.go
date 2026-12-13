@@ -58,7 +58,7 @@ func TestCursorWritesANSISequences(t *testing.T) {
 		tt.do()
 
 		if got := buf.take(); got != tt.want {
-			t.Errorf("%s wrote %q, want %q", tt.name, got, tt.want)
+			t.Errorf("Cursor.%s wrote %q; want %q", tt.name, got, tt.want)
 		}
 	}
 }
@@ -72,7 +72,7 @@ func TestCursorWithNilWriterKeepsWriter(t *testing.T) {
 	c.Up(1)
 
 	if got := buf.take(); got != "\x1b[1A" {
-		t.Errorf("got %q, want %q", got, "\x1b[1A")
+		t.Errorf("Cursor.WithWriter(nil).Up(1) wrote %q; want %q", got, "\x1b[1A")
 	}
 }
 
@@ -112,7 +112,7 @@ func TestGlobalHelpers(t *testing.T) {
 
 	want := "\x1b[3A\x1b[1B\x1b[2C\x1b[1B\x1b[2D\x1b[1A\x1b[1G\x1b[2K\x1b[?25l\x1b[?25h"
 	if got := buf.take(); got != want {
-		t.Errorf("got %q, want %q", got, want)
+		t.Errorf("Up, Down, Move, HorizontalAbsolute, ClearLine, Hide, Show wrote %q; want %q", got, want)
 	}
 }
 
@@ -124,7 +124,7 @@ func TestGlobalHeightTracking(t *testing.T) {
 	Bottom()
 
 	if got, want := buf.take(), "\x1b[3A\x1b[1B\x1b[2B\x1b[1G"; got != want {
-		t.Errorf("got %q, want %q", got, want)
+		t.Errorf("Up(3), Down(1), Bottom() wrote %q; want %q", got, want)
 	}
 
 	// Moving further down than up must not make the height negative.
@@ -134,7 +134,7 @@ func TestGlobalHeightTracking(t *testing.T) {
 	Bottom()
 
 	if got, want := buf.take(), "\x1b[10B\x1b[1A\x1b[1B\x1b[1G"; got != want {
-		t.Errorf("got %q, want %q", got, want)
+		t.Errorf("Down(10), Bottom(), Up(1), Bottom() wrote %q; want %q", got, want)
 	}
 }
 
@@ -158,6 +158,6 @@ func TestGlobalHelpersConcurrently(t *testing.T) {
 	wg.Wait()
 
 	if buf.take() == "" {
-		t.Error("expected output")
+		t.Error("concurrent package level calls wrote nothing; want output")
 	}
 }

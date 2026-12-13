@@ -16,7 +16,7 @@ func TestAreaUpdate(t *testing.T) {
 	area.Update("a\nb\n")
 
 	if got, want := buf.take(), "\x1b[1G\x1b[2Ka\nb\n"; got != normalizeNewlines(want) {
-		t.Errorf("first update wrote %q, want %q", got, want)
+		t.Errorf("Update(%q) wrote %q; want %q", "a\nb\n", got, want)
 	}
 
 	// The second update clears the two lines of the first one.
@@ -24,7 +24,7 @@ func TestAreaUpdate(t *testing.T) {
 
 	want := "\x1b[1G\x1b[2K\x1b[1A\x1b[2K\x1b[1A\x1b[2K\x1b[1Gc"
 	if got := buf.take(); got != want {
-		t.Errorf("second update wrote %q, want %q", got, want)
+		t.Errorf("Update(%q) after Update(%q) wrote %q; want %q", "c", "a\nb\n", got, want)
 	}
 }
 
@@ -47,7 +47,7 @@ func TestAreaMovementStaysInside(t *testing.T) {
 
 	want := "\x1b[3A\x1b[1B\x1b[2B\x1b[3A\x1b[3B"
 	if got := buf.take(); got != want {
-		t.Errorf("got %q, want %q", got, want)
+		t.Errorf("movements in a 3 line Area wrote %q; want %q", got, want)
 	}
 }
 
@@ -61,11 +61,11 @@ func TestAreaWithWriterDoesNotChangeGlobalCursor(t *testing.T) {
 	area.Up(1)
 
 	if got := global.take(); got != "" {
-		t.Errorf("area wrote %q to the global cursor", got)
+		t.Errorf("Area wrote %q to the global cursor; want nothing", got)
 	}
 
 	if !strings.Contains(buf.take(), "\x1b[1A") {
-		t.Error("area did not move its own cursor")
+		t.Error("Area.Up(1) did not write to the writer of the Area")
 	}
 }
 
@@ -77,7 +77,7 @@ func TestZeroValueArea(t *testing.T) {
 	area.Up(1)
 
 	if got := buf.take(); !strings.HasSuffix(got, "\x1b[1A") {
-		t.Errorf("got %q", got)
+		t.Errorf("Area{}.Up(1) wrote %q; want a suffix %q", got, "\x1b[1A")
 	}
 }
 
@@ -108,6 +108,6 @@ func TestAreaConcurrentUse(t *testing.T) {
 	wg.Wait()
 
 	if buf.take() == "" {
-		t.Error("expected output")
+		t.Error("concurrent Area calls wrote nothing; want output")
 	}
 }
