@@ -200,3 +200,74 @@ func TestAreaEndsLinesWithCRLFOnATerminal(t *testing.T) {
 		t.Errorf("Update(%q) wrote %q; want %q", "\na\r\nb\n\xffc", got, want)
 	}
 }
+
+// countingWriter counts the calls to Write. It is not safe for concurrent use.
+type countingWriter struct {
+	writes int
+	buf    strings.Builder
+}
+
+func (w *countingWriter) Write(p []byte) (int, error) {
+	w.writes++
+
+	return w.buf.Write(p)
+}
+
+func TestAreaWritesEachCallAtOnce(t *testing.T) {
+	t.Parallel()
+
+	var w countingWriter
+
+	area := NewArea().WithWriter(&w)
+	area.Update(strings.Repeat("x\n", 10))
+
+	calls := []struct {
+		name string
+		do   func()
+	}{
+		{"Update", func() { area.Update(strings.Repeat("y\n", 10)) }},
+		{"ClearLinesUp", func() { area.ClearLinesUp(3) }},
+		{"ClearLinesDown", func() { area.ClearLinesDown(3) }},
+		{"StartOfLineUp", func() { area.StartOfLineUp(2) }},
+		{"Move", func() { area.Move(2, -1) }},
+		{"Clear", area.Clear},
+	}
+
+	for _, call := range calls {
+		w.writes = 0
+
+		call.do()
+
+		if w.writes != 1 {
+			t.Errorf("Area.%s called Write %d times; want 1", call.name, w.writes)
+		}
+	}
+}
+
+func TestAreaSerializesWrites(t *testing.T) {
+	t.Parallel()
+
+	// countingWriter is not safe for concurrent use, so the race detector
+	// reports two writes that the Area does not serialize.
+	var w countingWriter
+
+	area := NewArea().WithWriter(&w)
+
+	var wg sync.WaitGroup
+
+	for range 8 {
+		wg.Go(func() {
+			for range 50 {
+				area.Update("a\nb\n")
+				area.Up(1)
+				area.Clear()
+			}
+		})
+	}
+
+	wg.Wait()
+
+	if w.writes == 0 {
+		t.Error("concurrent Area calls wrote nothing; want output")
+	}
+}
